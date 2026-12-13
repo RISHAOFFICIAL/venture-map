@@ -247,7 +247,7 @@ struct ProfileView: View {
                             dismiss()
                             onReplayTour()
                         } label: {
-                            Label("Replay the tour", systemImage: "play.circle.fill")
+                            Label("Practice your first log", systemImage: "play.circle.fill")
                                 .frame(minHeight: 44)
                         }
                     }

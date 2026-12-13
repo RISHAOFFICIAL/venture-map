@@ -134,7 +134,7 @@ final class VentureMapTourManager: ObservableObject {
 
     // v2: the Dec 13 redesign. Anyone who saw the old tour sees the
     // new one once, because the old one did not teach the screen.
-    private let doneKey = "venturemap.tourDone.v2"
+    private let doneKey = "venturemap.guidedFirstLogDone.v3"
 
     private init() {}
 
@@ -170,6 +170,11 @@ final class VentureMapTourManager: ObservableObject {
     }
 
     func skip() { finish() }
+
+    /// The guided first log was completed with a real (signed-in) or
+    /// practice (guest) event. Same done flag as skipping: either way
+    /// it never auto-opens again.
+    func completeGuidedFirstLog() { finish() }
 
     private func finish() {
         UserDefaults.standard.set(true, forKey: doneKey)
@@ -315,4 +320,30 @@ struct VentureMapTourOverlay: View {
             .tabBar: CGRect(x: 16, y: 780, width: 360, height: 62),
         ])
     }
+}
+
+
+/// Live checklist for the guided first Log outreach. Pure values so
+/// the checks are unit-tested without UI: each item checks itself as
+/// the user completes that input, and the form can only finish when
+/// every item is checked.
+struct GuidedFirstLogChecklist: Equatable {
+    var hasEventName = false
+    var hasPlace = false
+    var hasPeopleReached = false
+    var hasPointOfContact = false
+
+    var items: [(title: String, isDone: Bool)] {
+        [
+            ("Name the event", hasEventName),
+            ("Add where it happened", hasPlace),
+            ("Enter how many people you reached", hasPeopleReached),
+            ("Add a point of contact", hasPointOfContact),
+        ]
+    }
+
+    var completedCount: Int { items.filter(\.isDone).count }
+    var isComplete: Bool { completedCount == items.count }
+    /// Index of the first unchecked item, the "do this now" row.
+    var currentIndex: Int? { items.firstIndex { !$0.isDone } }
 }

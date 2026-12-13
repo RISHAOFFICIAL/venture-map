@@ -110,6 +110,8 @@ struct VentureMapHomeView: View {
     // True while the callout on screen is one the tour opened itself, so
     // finishing the tour can close it again.
     @State private var tourOpenedCallout = false
+    // True while the Add Event sheet is the guided first log.
+    @State private var isGuidedFirstLog = false
     // Powers the "center on me" location button above the reach card.
     @State private var userLocationProvider
  = UserLocationProvider()
@@ -234,6 +236,9 @@ struct VentureMapHomeView: View {
                         initialLocation: initialLocation,
                         businessID: businessID,
                         allowsSaving: !isGuest,
+                        isGuidedFirstLog: isGuidedFirstLog,
+                        onGuidedSkip: { tour.skip() },
+                        onGuidedComplete: { tour.completeGuidedFirstLog() },
                         onRequireSignIn: onRequireSignIn
                     ) { event in
                         if isGuest {
@@ -283,13 +288,9 @@ struct VentureMapHomeView: View {
             }
             tourAnchors = merged
         }
-        .overlay {
-            if tour.isShowing {
-                VentureMapTourOverlay(anchors: tourAnchors)
-            }
-        }
         .onAppear {
             tour.startAutomaticallyIfNeeded(isGuest: isGuest)
+            openGuidedFirstLogIfNeeded()
             // Cold launch (or just past the gate): act on a shortcut
             // request now, unless the tour just started — then the
             // request waits for the tour to finish, below.
@@ -316,6 +317,15 @@ struct VentureMapHomeView: View {
                 consumePendingAppActionIfReady()
             }
         }
+        .onChange(of: showsAddEvent) { _, isShowing in
+            if !isShowing {
+                if isGuidedFirstLog && tour.isShowing { tour.skip() }
+                isGuidedFirstLog = false
+            }
+        }
+        .onChange(of: selectedBusinessID) { _, _ in
+            openGuidedFirstLogIfNeeded()
+        }
         .onChange(of: publishedReachSnapshot, initial: true) { _, snapshot in
             // Keep the snapshot Siri reads in step with the saved
             // events. Guests publish nothing: practice numbers are
@@ -328,7 +338,9 @@ struct VentureMapHomeView: View {
             prepareTourStep()
         }
         .onChange(of: tour.isShowing) { _, isShowing in
-            if !isShowing {
+            if isShowing {
+                openGuidedFirstLogIfNeeded()
+            } else {
                 clearTourCallout()
                 // A shortcut request that waited out the tour.
                 consumePendingAppActionIfReady()
@@ -343,6 +355,16 @@ struct VentureMapHomeView: View {
         .task {
             seedSampleEventsIfNeeded()
         }
+    }
+
+    /// Guided first log replaces the passive tour: instead of tapping
+    /// Next through highlights, the user completes their first real
+    /// (signed-in) or practice (guest) Log outreach with a checklist.
+    private func openGuidedFirstLogIfNeeded() {
+        guard tour.isShowing, selectedBusinessID != nil, !showsAddEvent else { return }
+        selectedTab = .map
+        isGuidedFirstLog = true
+        showsAddEvent = true
     }
 
     private func handleTabBarFrame(_ frame: CGRect) {

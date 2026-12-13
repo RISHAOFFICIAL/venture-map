@@ -22,8 +22,8 @@ import XCTest
 /// `@MainActor` too — that keeps every call synchronous.
 @MainActor
 final class VentureMapTourManagerTests: XCTestCase {
-    private let doneKey = "venturemap.tourDone.v2"
-    private let legacyGuestDoneKey = "venturemap.tourDone.v1"
+    private let doneKey = "venturemap.guidedFirstLogDone.v3"
+    private let legacyGuestDoneKey = "venturemap.tourDone.v2"
 
     private var tour: VentureMapTourManager { .shared }
 
@@ -202,5 +202,30 @@ final class VentureMapTourManagerTests: XCTestCase {
 
         XCTAssertFalse(tour.steps[1].tip.contains("Each pin"))
         XCTAssertTrue(tour.steps[1].tip.contains("appear here as pins"))
+    }
+}
+
+
+extension VentureMapTourManagerTests {
+    func testGuidedChecklistChecksEachInput() {
+        var checklist = GuidedFirstLogChecklist()
+        XCTAssertEqual(checklist.completedCount, 0)
+        XCTAssertEqual(checklist.currentIndex, 0)
+        XCTAssertFalse(checklist.isComplete)
+        checklist.hasEventName = true
+        checklist.hasPlace = true
+        XCTAssertEqual(checklist.completedCount, 2)
+        XCTAssertEqual(checklist.currentIndex, 2)
+        checklist.hasPeopleReached = true
+        checklist.hasPointOfContact = true
+        XCTAssertTrue(checklist.isComplete)
+        XCTAssertNil(checklist.currentIndex)
+    }
+
+    func testCompletingGuidedFirstLogMarksDone() {
+        tour.startAgain(isGuest: true)
+        tour.completeGuidedFirstLog()
+        XCTAssertFalse(tour.isShowing)
+        XCTAssertTrue(tour.isDone)
     }
 }

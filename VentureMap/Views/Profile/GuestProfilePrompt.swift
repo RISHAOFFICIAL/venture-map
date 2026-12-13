@@ -56,7 +56,7 @@ struct GuestProfilePrompt: View {
                     GuestFeatureRow(
                         icon: "play.circle.fill",
                         tint: Color.ventureGreen,
-                        title: "Replay the tour",
+                        title: "Practice your first log",
                         subtitle: "Walk through the app again"
                     )
                 }
