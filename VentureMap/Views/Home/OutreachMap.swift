@@ -36,7 +36,7 @@ struct OutreachMap: View {
     }
 
     var body: some View {
-        MapReader { proxy in
+        Group {
             Map(position: $cameraPosition) {
                 UserAnnotation()
 
@@ -58,20 +58,18 @@ struct OutreachMap: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(
-                            cluster.events.count > 1
-                                ? "\(cluster.events.count) events reaching \(cluster.totalPeopleReached) people at \(cluster.location)"
-                                : "\(cluster.totalPeopleReached) people reached at \(cluster.location)"
+                            "\(CountText.events(cluster.events.count)) reaching "
+                                + "\(CountText.people(cluster.totalPeopleReached)) at \(cluster.location)"
                         )
                     }
                 }
             }
             .mapStyle(.standard(elevation: .realistic, emphasis: .muted))
-            .overlay {
-                // Drawing the callout as an overlay above the whole Map — rather than
-                // as map content alongside the pins — guarantees it's always rendered
-                // in front of every marker, instead of competing with MapKit's own
-                // internal annotation stacking order.
-                if let selectedCluster, let point = proxy.convert(selectedCluster.coordinate, to: .local) {
+            .overlay(alignment: .bottom) {
+                // Apple Maps style bottom place card: always inside the
+                // safe area, never clipped at a map edge, and roomy
+                // enough for accessibility text sizes.
+                if let selectedCluster {
                     EventCallout(
                         cluster: selectedCluster,
                         onSelectEvent: onSelectEvent,
@@ -79,8 +77,9 @@ struct OutreachMap: View {
                         onDismiss: { selectedLocation = nil }
                     )
                     .tourAnchor(.callout)
-                    .position(x: point.x, y: point.y - 150)
-                    .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         }

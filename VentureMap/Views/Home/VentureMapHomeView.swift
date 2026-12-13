@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import MapKit
 import SwiftData
@@ -24,7 +25,7 @@ import SwiftData
 ///   closes. The computed `events` property below is the single place that
 ///   picks which list the rest of the screen sees.
 /// - **One `@State` per piece of mutable UI state**: every sheet
-///   (`showsAddEvent`, `showsSearch`, `showsProfile`, ...) is just a `Bool`
+///   (`selectedTab`, `showsAddEvent`, ...) is just a `Bool`
 ///   that a `.sheet(isPresented:)` watches. Setting it to `true` is all it
 ///   takes to present something — no manual presentation/dismissal API.
 /// - **`.sheet(item:)`** (used for `detailEvent` and `fullListLocation`) is
@@ -38,13 +39,30 @@ import SwiftData
 /// - **Computed `filteredEvents`** re-runs on every redraw, applying the
 ///   current business/time-range/event-type filters — there's no separate
 ///   "filtered list" to keep in sync by hand.
+/// The four native destinations in the bottom tab bar.
+private enum HomeTab: Hashable {
+    case map
+    case reach
+    case search
+    case profile
+}
+
 struct VentureMapHomeView: View {
     let isGuest: Bool
     let onRequireSignIn: () -> Void
     let onRequireSignUp: () -> Void
+    let onSignOut: () -> Void
+    let onDeleteProfile: () -> Void
     // The SwiftData context, provided by `MyApp`. Writes (insert, save) go
     // through here; reads come from `storedEvents` below.
     @Environment(\.modelContext) private var modelContext
+    // Foreground/background, so a shortcut invoked while the app was
+    // already open (warm launch) still gets acted on.
+    @Environment(\.scenePhase) private var scenePhase
+    // At accessibility text sizes the map header and empty state move
+    // into safe-area insets (reserved space) instead of floating over
+    // the map, so nothing covers the filters or clips the reach card.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // Saved events for a signed-in account, newest first. `@Query` keeps
     // this list live: inserts and edits in the store re-run `body` on their own.
     @Query(sort: \CommunityEvent.date, order: .reverse) private var storedEvents: [CommunityEvent]
@@ -59,6 +77,7 @@ struct VentureMapHomeView: View {
     }
     // The organization name the person signed in or signed up with.
     @AppStorage("accountOrganization") private var accountName = ""
+    @AppStorage("accountLocation") private var accountLocation = ""
     @State private var organizationFocus = "Technology-focused outreach"
     @State private var businesses: [Business]
     // The active business, or nil when the account has none yet (sample
@@ -70,10 +89,15 @@ struct VentureMapHomeView: View {
     @State private var selectedLocation: SelectedLocation?
     @State private var timeRange: TimeRange = .ninetyDays
     @State private var selectedEventType: EventType?
+    @State private var selectedTab: HomeTab = .map
     @State private var showsAddEvent = false
-    @State private var showsSearch = false
-    @State private var showsProfile = false
-    @State private var showsReachOverview = false
+    @State private var showsOrganizationGate = false
+    // Set while the profile is being deleted, so the reach snapshot
+    // stops publishing before the events are wiped — otherwise the
+    // now-empty totals could be republished after the deletion
+    // cleared the snapshot, and Siri would read a zeroed summary
+    // for a profile that no longer exists.
+    @State private var isDeletingProfile = false
     @State private var initialLocation = ""
     @State private var detailEvent: CommunityEvent?
     @State private var fullListLocation: SelectedLocation?
@@ -86,14 +110,24 @@ struct VentureMapHomeView: View {
     // True while the callout on screen is one the tour opened itself, so
     // finishing the tour can close it again.
     @State private var tourOpenedCallout = false
+    // True while the Add Event sheet is the guided first log.
+    @State private var isGuidedFirstLog = false
     // Powers the "center on me" location button above the reach card.
     @State private var userLocationProvider
  = UserLocationProvider()
 
-    init(isGuest: Bool, onRequireSignIn: @escaping () -> Void, onRequireSignUp: @escaping () -> Void) {
+    init(
+        isGuest: Bool,
+        onRequireSignIn: @escaping () -> Void,
+        onRequireSignUp: @escaping () -> Void,
+        onSignOut: @escaping () -> Void,
+        onDeleteProfile: @escaping () -> Void
+    ) {
         self.isGuest = isGuest
         self.onRequireSignIn = onRequireSignIn
         self.onRequireSignUp = onRequireSignUp
+        self.onSignOut = onSignOut
+        self.onDeleteProfile = onDeleteProfile
         // Guests get a small, clearly-labeled practice dataset instead of the same
         // data a signed-in account would see, so practice mode never looks "real."
         // Guests always start fresh: practice mode saves nothing.
@@ -134,145 +168,36 @@ struct VentureMapHomeView: View {
     }
 
     var body: some View {
-        OutreachMap(
-            events: filteredEvents,
-            cameraPosition: $cameraPosition,
-            selectedLocation: $selectedLocation,
-            onSelectEvent: { event in detailEvent = event },
-            onShowAllEvents: { location in fullListLocation = location }
-        )
-        .ignoresSafeArea()
-        .safeAreaInset(edge: .bottom) {
-            // Reserving this space (rather than floating UI over the map) keeps
-            // MapKit's required Apple logo and legal link clear of our custom UI, per HIG.
-            VStack(spacing: 10) {
-                // The location button: right-aligned, right above the reach card.
-                HStack {
-                    Spacer()
-                    Button {
-                        centerOnUserLocation()
-                    } label: {
-                        Image(systemName: "location.fill")
-                            .font(.title2)
-                            .foregroundStyle(.primary)
-                            .padding(12)
-                            .background(.regularMaterial, in: Circle())
-                            .shadow(radius: 2)
-                    }
-                    .accessibilityLabel("Center map on my location")
-                }
+        TabView(selection: $selectedTab) {
+            mapTab
+                .tabItem { Label("Map", systemImage: "map") }
+                .tag(HomeTab.map)
 
-                Button {
-                    showsReachOverview = true
-                } label: {
-                    ReachCard(events: filteredEvents)
-                }
-                .buttonStyle(.plain)
-                .tourAnchor(.reachCard)
-                .accessibilityLabel("Open your reach overview")
-            }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 10)
-        }
-        .overlay(alignment: .top) {
-            VStack(spacing: 8) {
-                HomeHeader(
-                    showsSearch: $showsSearch,
-                    showsAddEvent: $showsAddEvent,
-                    showsProfile: $showsProfile,
-                    timeRange: $timeRange,
-                    selectedEventType: $selectedEventType,
-                    businesses: businesses,
-                    selectedBusinessID: $selectedBusinessID
-                )
+            ReachOverviewView(
+                events: events,
+                onUpdateEvent: updateEvent,
+                showsCloseButton: false,
+                onAddEvent: openAddEvent
+            )
+            .tabItem { Label("Reach", systemImage: "chart.bar") }
+            .tag(HomeTab.reach)
 
-                if isGuest {
-                    PracticeModeBanner()
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-        }
-        .onPreferenceChange(TourFramePreferenceKey.self) { frames in
-            tourAnchors = frames
-        }
-        // The tour overlay sits above the map, header, and reach card, so
-        // its dim covers the real screen while the spotlight hole and tip
-        // card stay on top.
-        .overlay {
-            if tour.isShowing {
-                VentureMapTourOverlay(anchors: tourAnchors)
-            }
-        }
-        .sheet(isPresented: $showsAddEvent) {
-            Group {
-                if let businessID = selectedBusinessID {
-                    AddEventView(
-                        initialLocation: initialLocation,
-                        businessID: businessID,
-                        allowsSaving: !isGuest,
-                        onRequireSignIn: onRequireSignIn
-                    ) { event in
-                        if isGuest {
-                            guestEvents.append(event)
-                        } else {
-                            modelContext.insert(event)
-                            try? modelContext.save()
-                        }
-                        cameraPosition = .region(
-                            MKCoordinateRegion(
-                                center: event.coordinate,
-                                span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
-                            )
-                        )
-                    }
-                } else {
-                    // No business to attach the event to (sample data off,
-                    // user hasn't added one yet). The + button and the
-                    // search "add at place" row both route to the profile
-                    // first, so this is normally unreachable — but the
-                    // sheet can be opened from more than one place, so
-                    // the prompt exists rather than the form opening with
-                    // nowhere to save to.
-                    AddBusinessFirstView {
-                        showsAddEvent = false
-                        showsProfile = true
-                    }
-                }
-            }
-            .presentationDetents([.fraction(0.78)])
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showsSearch) {
             LocationSearchView(
-                events: filteredEvents,
-                onSelectEvent: { event in
-                    showsSearch = false
-                    selectedLocation = SelectedLocation(location: event.location)
-                    cameraPosition = .region(
-                        MKCoordinateRegion(
-                            center: event.coordinate,
-                            span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
-                        )
-                    )
-                },
+                events: searchEvents,
+                otherOrganizationEventCount: events.count - searchEvents.count,
+                scopeDescription: searchScopeDescription,
+                onSelectEvent: revealEventOnMap,
                 onAddAtPlace: { place in
                     initialLocation = place
-                    showsSearch = false
-                    if selectedBusinessID == nil {
-                        // No business yet: send the user to add one
-                        // first instead of opening a form with nowhere
-                        // to save to.
-                        showsProfile = true
-                    } else {
+                    if ensureOrganization() {
                         showsAddEvent = true
                     }
-                }
+                },
+                onAddEvent: openAddEvent
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
-        }
-        .sheet(isPresented: $showsProfile) {
+            .tabItem { Label("Search", systemImage: "magnifyingglass") }
+            .tag(HomeTab.search)
+
             ProfileView(
                 accountName: $accountName,
                 organizationFocus: $organizationFocus,
@@ -283,16 +208,62 @@ struct VentureMapHomeView: View {
                 onRequireSignUp: onRequireSignUp,
                 onSelectGuestFeature: openGuestFeature,
                 onReplayTour: {
+                    selectedTab = .map
                     tour.startAgain(isGuest: isGuest)
-                }
+                },
+                onSignOut: onSignOut,
+                onDeleteProfile: deleteProfile,
+                showsCloseButton: false,
+                onAddEvent: openAddEvent,
+                onMakeBackup: isGuest ? nil : { makeBackup() },
+                onImportBackup: isGuest ? nil : { importBackup($0) }
             )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            .tabItem { Label("Profile", systemImage: "person.crop.circle") }
+            .tag(HomeTab.profile)
         }
-        .sheet(isPresented: $showsReachOverview) {
-            ReachOverviewView(events: events, onUpdateEvent: updateEvent)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+        .background(TabBarFrameReporter(onFrame: handleTabBarFrame))
+        .sheet(isPresented: $showsOrganizationGate) {
+            AddBusinessFirstView {
+                showsOrganizationGate = false
+                selectedTab = .profile
+            }
+            .presentationDetents([.medium])
+        }
+        .sheet(isPresented: $showsAddEvent) {
+            Group {
+                if let businessID = selectedBusinessID {
+                    AddEventView(
+                        initialLocation: initialLocation,
+                        businessID: businessID,
+                        allowsSaving: !isGuest,
+                        isGuidedFirstLog: isGuidedFirstLog,
+                        onGuidedSkip: { tour.skip() },
+                        onGuidedComplete: { tour.completeGuidedFirstLog() },
+                        onRequireSignIn: onRequireSignIn
+                    ) { event in
+                        if isGuest {
+                            guestEvents.append(event)
+                        } else {
+                            modelContext.insert(event)
+                            try? modelContext.save()
+                        }
+                        selectedTab = .map
+                        cameraPosition = .region(
+                            MKCoordinateRegion(
+                                center: event.coordinate,
+                                span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+                            )
+                        )
+                    }
+                } else {
+                    AddBusinessFirstView {
+                        showsAddEvent = false
+                        selectedTab = .profile
+                    }
+                }
+            }
+            .presentationDetents([.fraction(0.78)])
+            .presentationDragIndicator(.visible)
         }
         .sheet(item: $detailEvent) { event in
             EventDetailView(event: event, onSave: updateEvent)
@@ -300,31 +271,81 @@ struct VentureMapHomeView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $fullListLocation) { selection in
+            // Same scope as the pin that opened it, so the sheet's
+            // count matches the callout's.
             LocationEventsView(
                 location: selection.location,
-                events: events.filter { $0.location == selection.location },
+                events: filteredEvents.filter { $0.location == selection.location },
                 onUpdateEvent: updateEvent
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .onPreferenceChange(TourFramePreferenceKey.self) { frames in
+            var merged = frames
+            if let tabBar = tourAnchors[.tabBar] {
+                merged[.tabBar] = tabBar
+            }
+            tourAnchors = merged
+        }
         .onAppear {
-            // The tour shows the first time anyone enters the map, guest
-            // or signed-in — a new account has never seen the map either.
-            // The manager itself decides whether it has already been seen.
             tour.startAutomaticallyIfNeeded(isGuest: isGuest)
+            openGuidedFirstLogIfNeeded()
+            // Cold launch (or just past the gate): act on a shortcut
+            // request now, unless the tour just started — then the
+            // request waits for the tour to finish, below.
+            consumePendingAppActionIfReady()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                consumePendingAppActionIfReady()
+            }
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: .ventureMapPendingAppAction
+            )
+        ) { _ in
+            // Warm launch where the intent ran after the app was
+            // already active, so scenePhase never changed.
+            consumePendingAppActionIfReady()
+        }
+        .onChange(of: isPresentingSheet) { _, isPresenting in
+            // A request that arrived while a sheet was up waits here
+            // instead of fighting the presentation.
+            if !isPresenting {
+                consumePendingAppActionIfReady()
+            }
+        }
+        .onChange(of: showsAddEvent) { _, isShowing in
+            if !isShowing {
+                if isGuidedFirstLog && tour.isShowing { tour.skip() }
+                isGuidedFirstLog = false
+            }
+        }
+        .onChange(of: selectedBusinessID) { _, _ in
+            openGuidedFirstLogIfNeeded()
+        }
+        .onChange(of: publishedReachSnapshot, initial: true) { _, snapshot in
+            // Keep the snapshot Siri reads in step with the saved
+            // events. Guests publish nothing: practice numbers are
+            // never read back as real reach.
+            if let snapshot {
+                ReachSnapshotStore.save(snapshot)
+            }
         }
         .onChange(of: tour.step) { _, _ in
             prepareTourStep()
         }
         .onChange(of: tour.isShowing) { _, isShowing in
-            if !isShowing {
+            if isShowing {
+                openGuidedFirstLogIfNeeded()
+            } else {
                 clearTourCallout()
+                // A shortcut request that waited out the tour.
+                consumePendingAppActionIfReady()
             }
         }
-        // Keep the signed-in account's businesses saved, so a business
-        // added in the app is still there after a relaunch. Guests never
-        // save: practice mode always starts fresh.
         .onChange(of: businesses) { _, _ in
             saveBusinessesIfSignedIn()
         }
@@ -333,6 +354,381 @@ struct VentureMapHomeView: View {
         }
         .task {
             seedSampleEventsIfNeeded()
+        }
+    }
+
+    /// Guided first log replaces the passive tour: instead of tapping
+    /// Next through highlights, the user completes their first real
+    /// (signed-in) or practice (guest) Log outreach with a checklist.
+    private func openGuidedFirstLogIfNeeded() {
+        guard tour.isShowing, selectedBusinessID != nil, !showsAddEvent else { return }
+        selectedTab = .map
+        isGuidedFirstLog = true
+        showsAddEvent = true
+    }
+
+    private func handleTabBarFrame(_ frame: CGRect) {
+        if let current = tourAnchors[.tabBar],
+           abs(current.minX - frame.minX) < 0.5,
+           abs(current.minY - frame.minY) < 0.5,
+           abs(current.width - frame.width) < 0.5,
+           abs(current.height - frame.height) < 0.5 {
+            return
+        }
+        tourAnchors[.tabBar] = frame
+    }
+
+    /// The map destination. Business and filter controls float over the
+    /// map; Add is a native toolbar action instead of a custom header button.
+    ///
+    /// At accessibility text sizes the header moves into a top
+    /// safe-area inset and the empty state into the bottom inset
+    /// (reserved space, like the reach card) instead of floating
+    /// overlays. Dec 13 AX5 verification showed the floating empty
+    /// card covering the header and filters and clipping the reach
+    /// card to fragments; reserved insets cannot overlap either.
+    private var mapTab: some View {
+        NavigationStack {
+            OutreachMap(
+                events: filteredEvents,
+                cameraPosition: $cameraPosition,
+                selectedLocation: $selectedLocation,
+                onSelectEvent: { event in detailEvent = event },
+                onShowAllEvents: { location in fullListLocation = location }
+            )
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .safeAreaInset(edge: .top) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    mapHeader
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
+                        .padding(.bottom, 8)
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                // Reserving this space (rather than floating UI over the map) keeps
+                // MapKit's required Apple logo and legal link clear of our custom UI, per HIG.
+                VStack(spacing: 10) {
+                    if dynamicTypeSize.isAccessibilitySize && filteredEvents.isEmpty {
+                        mapEmptyStateCompact
+                    }
+
+                    // One clear first action. The old screen offered a
+                    // small + in the corner, filters, pins, and stats
+                    // with no obvious starting point (Risha, Dec 13:
+                    // "I look at it and don't know what to do").
+                    HStack(spacing: 10) {
+                        Button(action: openAddEvent) {
+                            Label("Log outreach", systemImage: "plus.circle.fill")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 54)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tourAnchor(.logButton)
+                        .accessibilityHint(isGuest ? "Practice only. Nothing is saved." : "Add an event you held")
+
+                        Button {
+                            centerOnUserLocation()
+                        } label: {
+                            Image(systemName: "location.fill")
+                                .font(.title2)
+                                .foregroundStyle(.primary)
+                                .frame(width: 54, height: 54)
+                                .background(.regularMaterial, in: Circle())
+                                .shadow(radius: 2)
+                        }
+                        .accessibilityLabel("Center map on my location")
+                    }
+
+                    Button {
+                        selectedTab = .reach
+                    } label: {
+                        ReachCard(
+                            events: filteredEvents,
+                            scopeTitle: EventScope.mapScopeTitle(
+                                timeRange: timeRange,
+                                eventType: selectedEventType
+                            )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .tourAnchor(.reachCard)
+                    .accessibilityLabel("Open your reach overview")
+                    .accessibilityValue(reachCardAccessibilityValue)
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            }
+            .overlay(alignment: .top) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    mapHeader
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
+                }
+            }
+            .overlay {
+                if !dynamicTypeSize.isAccessibilitySize && filteredEvents.isEmpty {
+                    mapEmptyState
+                        .padding(.horizontal, 24)
+                        .offset(y: -40)
+                }
+            }
+            .navigationTitle("Venture Map")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    /// Organization picker plus filter chips, floated over the map at
+    /// standard text sizes and reserved above it at accessibility
+    /// sizes (see `mapTab`).
+    private var mapHeader: some View {
+        VStack(spacing: 8) {
+            HomeHeader(
+                timeRange: $timeRange,
+                selectedEventType: $selectedEventType,
+                businesses: businesses,
+                selectedBusinessID: $selectedBusinessID,
+                showsAllOrganizationsOption: showsAllOrganizationsOption,
+                onOpenProfile: { selectedTab = .profile }
+            )
+
+            if isGuest {
+                PracticeModeBanner()
+            }
+        }
+    }
+
+    /// What VoiceOver reads for the reach card button, whose label is
+    /// the action ("Open your reach overview"): the filtered totals
+    /// and their scope, with correct pluralization.
+    private var reachCardAccessibilityValue: String {
+        let people = filteredEvents.reduce(0) { $0 + $1.peopleReached }
+        let neighborhoods = Set(filteredEvents.map(\.neighborhood)).count
+        return "\(CountText.people(people)) reached, "
+            + "\(CountText.events(filteredEvents.count)) across "
+            + "\(CountText.neighborhoods(neighborhoods)), "
+            + EventScope.mapScopeTitle(timeRange: timeRange, eventType: selectedEventType)
+    }
+
+    /// Whether any sheet this view owns is currently up. A pending
+    /// shortcut request waits for a clear screen rather than asking
+    /// SwiftUI to present over an existing sheet.
+    private var isPresentingSheet: Bool {
+        showsAddEvent || showsOrganizationGate
+            || detailEvent != nil || fullListLocation != nil
+    }
+
+    /// Acts on a pending App Intent request ("Log outreach in Venture
+    /// Map", "Open my reach…") when this screen can actually honor it:
+    /// past the gate (this view only exists then), tour finished, no
+    /// sheet already up. Otherwise the request stays stored — it is
+    /// retried when the tour ends or the sheet closes, and it expires
+    /// on its own if the person never gets there.
+    ///
+    /// Guest and signed-in both land in the real flow: a guest gets
+    /// the practice Add Event sheet (nothing saves), a signed-in
+    /// profile with no organization gets the same organization gate
+    /// the + button shows. The shortcut adds no shortcut around
+    /// either rule.
+    private func consumePendingAppActionIfReady() {
+        guard !tour.isShowing, !isPresentingSheet,
+              let action = PendingAppActionStore.consume()
+        else { return }
+        switch action {
+        case .addEvent:
+            selectedTab = .map
+            openAddEvent()
+        case .openReach:
+            selectedTab = .reach
+        }
+    }
+
+    /// The reach totals published for the Siri summary intent, or nil
+    /// for a guest. Matches the Reach tab: every saved event for the
+    /// profile, unfiltered, with the top spot ranked by people
+    /// reached and then event count — the same ranking
+    /// `ReachOverviewView` shows. Because this is computed from the
+    /// live `@Query`, any add, edit, delete, import, or seeding
+    /// republishes it through the `onChange` above.
+    private var publishedReachSnapshot: ReachSnapshot? {
+        guard !isGuest, !isDeletingProfile else { return nil }
+        var peopleByLocation: [String: Int] = [:]
+        var eventsByLocation: [String: Int] = [:]
+        var totalPeople = 0
+        for event in storedEvents {
+            peopleByLocation[event.location, default: 0] += event.peopleReached
+            eventsByLocation[event.location, default: 0] += 1
+            totalPeople += event.peopleReached
+        }
+        var topLocation: String?
+        var topPeople = -1
+        var topEvents = -1
+        for (location, people) in peopleByLocation {
+            let count = eventsByLocation[location] ?? 0
+            if people > topPeople || (people == topPeople && count > topEvents) {
+                topLocation = location
+                topPeople = people
+                topEvents = count
+            }
+        }
+        return ReachSnapshot(
+            totalPeople: totalPeople,
+            eventCount: storedEvents.count,
+            neighborhoodCount: Set(storedEvents.map(\.neighborhood)).count,
+            topLocation: topLocation
+        )
+    }
+
+    /// Opens Add Event from any tab's toolbar. A signed-in profile with
+    /// no organization yet gets one created from the account name, so Add
+    /// never silently teleports to another tab.
+    private func openAddEvent() {
+        initialLocation = ""
+        if ensureOrganization() {
+            showsAddEvent = true
+        }
+    }
+
+    /// Makes sure an organization exists to own a new event. Returns false
+    /// only when there is no account name to create one from; then the
+    /// Profile tab is where the person names their organization.
+    @discardableResult
+    private func ensureOrganization() -> Bool {
+        if selectedBusinessID != nil { return true }
+        if let first = businesses.first {
+            selectedBusinessID = first.id
+            return true
+        }
+        let name = accountName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isGuest, !name.isEmpty else {
+            showsOrganizationGate = true
+            return false
+        }
+        let location = accountLocation.trimmingCharacters(in: .whitespacesAndNewlines)
+        let organization = Business(
+            name: name,
+            location: location.isEmpty ? "Detroit, MI" : location
+        )
+        businesses.append(organization)
+        selectedBusinessID = organization.id
+        return true
+    }
+
+    /// Why the map is empty right now, or nil when it has pins.
+    /// Drives the empty-state copy and button, so the button offered
+    /// is always one that actually fixes the emptiness.
+    private var mapEmptyReason: EventScope.MapEmptyReason? {
+        EventScope.mapEmptyReason(
+            events,
+            selectedBusinessID: selectedBusinessID,
+            timeRange: timeRange,
+            eventType: selectedEventType
+        )
+    }
+
+    private func mapEmptyTitle(for reason: EventScope.MapEmptyReason) -> String {
+        switch reason {
+        case .noEventsYet:
+            "No events on your map yet"
+        case .noEventsForOrganization(_):
+            "No events for this organization yet"
+        case .filteredOut(_):
+            "No events match these filters"
+        }
+    }
+
+    private func mapEmptyMessage(for reason: EventScope.MapEmptyReason) -> String {
+        switch reason {
+        case .noEventsYet:
+            "Log your first event and it will appear here as a pin."
+        case .noEventsForOrganization(let otherEventCount):
+            "\(CountText.events(otherEventCount)) saved under another organization. "
+                + "Reach counts all organizations, all time."
+        case .filteredOut(let hiddenEventCount):
+            "\(CountText.events(hiddenEventCount)) saved outside the current filters. "
+                + "Reach counts all time."
+        }
+    }
+
+    /// The empty state's main fix-it button for each reason.
+    @ViewBuilder
+    private func mapEmptyPrimaryButton(for reason: EventScope.MapEmptyReason) -> some View {
+        switch reason {
+        case .noEventsYet:
+            Button("Add Event", action: openAddEvent)
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+        case .noEventsForOrganization(_):
+            Button("Show All Organizations") {
+                selectedBusinessID = nil
+            }
+            .buttonStyle(.borderedProminent)
+            .frame(minHeight: 44)
+        case .filteredOut(_):
+            Button("Clear Filters") {
+                timeRange = .allTime
+                selectedEventType = nil
+            }
+            .buttonStyle(.borderedProminent)
+            .frame(minHeight: 44)
+        }
+    }
+
+    /// Explains an empty map instead of leaving a blank Detroit.
+    /// The copy names the real reason (nothing logged, another
+    /// organization's events, or filters hiding everything) instead
+    /// of always blaming the filters — Dec 13 verification found
+    /// "Clear Filters" offered when no filter change could help.
+    @ViewBuilder
+    private var mapEmptyState: some View {
+        if let reason = mapEmptyReason {
+            VStack(spacing: 10) {
+                Image(systemName: "mappin.slash")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(mapEmptyTitle(for: reason))
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(mapEmptyMessage(for: reason))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                mapEmptyPrimaryButton(for: reason)
+                if case .noEventsForOrganization(_) = reason {
+                    Button("Add Event", action: openAddEvent)
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 44)
+                }
+            }
+            .padding(18)
+            .tourAnchor(.emptyState)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(radius: 4)
+        }
+    }
+
+    /// The accessibility-size empty state: title and the fix-it
+    /// button only, reserved in the bottom inset above the reach
+    /// card (see `mapTab`) so it never covers the header, filters,
+    /// or card. The full explanation stays one tap away in the
+    /// scope lines on the card and Reach tab.
+    @ViewBuilder
+    private var mapEmptyStateCompact: some View {
+        if let reason = mapEmptyReason {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(mapEmptyTitle(for: reason))
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                mapEmptyPrimaryButton(for: reason)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(radius: 4)
         }
     }
 
@@ -361,6 +757,45 @@ struct VentureMapHomeView: View {
         BusinessStore.save(businesses: businesses, selectedID: selectedBusinessID)
     }
 
+    private func makeBackup() -> VentureMapBackup {
+        VentureMapBackup(
+            organizationName: accountName,
+            email: UserDefaults.standard.string(forKey: "accountEmail") ?? "",
+            location: accountLocation,
+            outreachFocus: organizationFocus,
+            organizations: businesses,
+            selectedOrganizationID: selectedBusinessID,
+            events: storedEvents.map(VentureMapBackup.BackupEvent.init(event:))
+        )
+    }
+
+    private func importBackup(_ backup: VentureMapBackup) {
+        accountName = backup.organizationName
+        accountLocation = backup.location
+        organizationFocus = backup.outreachFocus
+        UserDefaults.standard.set(backup.email, forKey: "accountEmail")
+        businesses = backup.organizations
+        selectedBusinessID = backup.organizations.contains(where: { $0.id == backup.selectedOrganizationID })
+            ? backup.selectedOrganizationID
+            : backup.organizations.first?.id
+        storedEvents.forEach(modelContext.delete)
+        backup.events.forEach { modelContext.insert($0.makeEvent()) }
+        try? modelContext.save()
+        selectedLocation = nil
+    }
+
+    /// Permanently deletes this local profile: every saved event in
+    /// SwiftData, then the account, remembered sign-in, and businesses in
+    /// UserDefaults. Guest practice data is in memory only and untouched.
+    private func deleteProfile() {
+        guard !isGuest else { return }
+        isDeletingProfile = true
+        storedEvents.forEach(modelContext.delete)
+        try? modelContext.save()
+        LocalProfileStore.deleteProfile()
+        onDeleteProfile()
+    }
+
     /// Centers the map on the user's current location with an animation.
     /// The provider asks for location permission first if needed; when the
     /// coordinate arrives, the camera moves to it.
@@ -382,16 +817,15 @@ struct VentureMapHomeView: View {
     private func openGuestFeature(_ feature: GuestFeature) {
         switch feature {
         case .exploreMap:
-            // Just land on the map; the profile has already closed.
-            break
+            selectedTab = .map
         case .addEvent:
-            initialLocation = ""
-            showsAddEvent = true
+            openAddEvent()
         case .checkReach:
-            showsReachOverview = true
+            selectedTab = .reach
         case .saveProgress:
             onRequireSignUp()
         case .replayTour:
+            selectedTab = .map
             tour.startAgain(isGuest: true)
         }
     }
@@ -432,12 +866,72 @@ struct VentureMapHomeView: View {
         selectedLocation = nil
     }
 
+    /// Events the Map tab plots: selected organization (all
+    /// organizations when none is selected) inside the date/type
+    /// filters. See `EventScope` for why the scopes differ per tab.
     private var filteredEvents: [CommunityEvent] {
-        events.filter { event in
-            event.businessID == selectedBusinessID
-                && timeRange.includes(event.date)
-                && (selectedEventType == nil || event.eventType == selectedEventType)
+        EventScope.mapEvents(
+            events,
+            selectedBusinessID: selectedBusinessID,
+            timeRange: timeRange,
+            eventType: selectedEventType
+        )
+    }
+
+    /// Events the Search tab can find: same organization scope as
+    /// the map, but all time and all types.
+    private var searchEvents: [CommunityEvent] {
+        EventScope.searchEvents(events, selectedBusinessID: selectedBusinessID)
+    }
+
+    private var selectedOrganizationName: String {
+        businesses.first(where: { $0.id == selectedBusinessID })?.name
+            ?? "All organizations"
+    }
+
+    private var searchScopeDescription: String {
+        "All time · \(selectedOrganizationName)"
+    }
+
+    /// Whether the organization picker offers "All organizations":
+    /// more than one organization, already viewing all of them, or
+    /// saved events belonging to an organization no longer in the
+    /// list (sample data stripped, organization deleted) that would
+    /// otherwise have no way back onto the map.
+    private var showsAllOrganizationsOption: Bool {
+        if businesses.count > 1 { return true }
+        if selectedBusinessID == nil && !businesses.isEmpty { return true }
+        return events.contains { event in
+            !businesses.contains(where: { $0.id == event.businessID })
         }
+    }
+
+    /// Opens the Map tab on a search result, widening the scope
+    /// first so the pin is actually plotted: switch to the event's
+    /// organization (or All organizations when it is not in the
+    /// list), and clear any date/type filter that would hide it.
+    /// Search is all-time, so without this an old event's pin would
+    /// simply not be there.
+    private func revealEventOnMap(_ event: CommunityEvent) {
+        if businesses.contains(where: { $0.id == event.businessID }) {
+            selectedBusinessID = event.businessID
+        } else {
+            selectedBusinessID = nil
+        }
+        if !timeRange.includes(event.date) {
+            timeRange = .allTime
+        }
+        if let currentType = selectedEventType, currentType != event.eventType {
+            selectedEventType = nil
+        }
+        selectedTab = .map
+        selectedLocation = SelectedLocation(location: event.location)
+        cameraPosition = .region(
+            MKCoordinateRegion(
+                center: event.coordinate,
+                span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+            )
+        )
     }
 
     // The edit sheets hand back a detached copy (see `CommunityEvent`), so
@@ -507,27 +1001,24 @@ private struct AddBusinessFirstView: View {
                 Image(systemName: "building.2")
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
-                Text("Add your first business")
+                Text("Name your organization")
                     .font(.headline)
-                Text("Events belong to a business. Add yours first, then you can start logging events.")
+                Text("Events belong to an organization. Add yours in Profile, then you can start logging events.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Add a business") {
+                Button("Go to Profile") {
                     onAddBusiness()
                 }
                 .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
             }
             .padding()
             .navigationTitle("Add Event")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel("Cancel")
+                    Button("Cancel") { dismiss() }
+                        .frame(minHeight: 44)
                 }
             }
         }

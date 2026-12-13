@@ -21,9 +21,12 @@ import SwiftUI
 ///   needs.
 struct ReachOverviewView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let events: [CommunityEvent]
     let onUpdateEvent: (CommunityEvent) -> Void
+    var showsCloseButton = true
+    var onAddEvent: (() -> Void)? = nil
 
     private var totalPeople: Int {
         events.reduce(0) { $0 + $1.peopleReached }
@@ -48,12 +51,19 @@ struct ReachOverviewView: View {
     var body: some View {
         NavigationStack {
             List {
+                // Scope, stated plainly: Reach counts every
+                // organization, all time, unlike the Map tab's
+                // filtered card. Dec 13 verification found the two
+                // totals side by side with nothing explaining why
+                // they differed.
                 Section {
                     ReachOverviewMetrics(
                         totalPeople: totalPeople,
                         eventCount: events.count,
                         neighborhoodCount: Set(events.map(\.neighborhood)).count
                     )
+                } header: {
+                    Text("All time, all organizations")
                 }
 
                 // No locations to rank yet: the section stays hidden
@@ -74,24 +84,52 @@ struct ReachOverviewView: View {
                     }
                 }
 
+                if events.isEmpty {
+                    Section("Get started") {
+                        Label("Reach is the number of people your events touched. Log an event and your totals, top spots, and neighborhoods will build here.", systemImage: "chart.bar")
+                        if let onAddEvent {
+                            Button("Add Your First Event", action: onAddEvent)
+                                .frame(minHeight: 44)
+                        }
+                    }
+                }
+
                 Section("What the data says") {
                     if events.isEmpty {
-                        Label("Log your first event and your reach will show up here.", systemImage: "mappin.and.ellipse")
+                        Label("No reach yet. Your first event starts the count.", systemImage: "mappin.and.ellipse")
                     } else {
                         Label("\(topLocations.first?.location ?? "Your community") is your highest-reach location.", systemImage: "mappin.and.ellipse")
-                        Label("\(events.count) events have been imported to your map.", systemImage: "arrow.down.doc")
+                        Label("\(CountText.events(events.count)) logged all time.", systemImage: "arrow.down.doc")
                     }
                 }
             }
             .navigationTitle("Reach overview")
+            // The large title truncates to "Reach over..." at
+            // accessibility sizes (Dec 13 AX5 capture); the inline
+            // title stays whole there.
+            .navigationBarTitleDisplayMode(
+                dynamicTypeSize.isAccessibilitySize ? .inline : .large
+            )
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
+                if showsCloseButton {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Exit overview")
                     }
-                    .accessibilityLabel("Exit overview")
+                }
+                if let onAddEvent {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(action: onAddEvent) {
+                            Image(systemName: "plus")
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Add event")
+                    }
                 }
             }
         }

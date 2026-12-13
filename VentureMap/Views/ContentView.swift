@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The root view of the app. Everything else on screen is shown by (or
@@ -31,6 +32,11 @@ struct ContentView: View {
     @State private var route: AuthenticationRoute?
     @State private var hasPassedEntry = false
     @State private var isGuest = false
+    /// Cold-launch splash hold: a returning user sees the splash and its
+    /// value line for about 2.7 seconds (or until they tap) instead of
+    /// flashing past it on the way to the map.
+    @State private var splashHoldComplete = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -63,7 +69,7 @@ struct ContentView: View {
                         }
                     )
                 }
-            } else if hasPassedEntry && (hasEnteredVentureMap || isGuest) {
+            } else if hasPassedEntry && splashHoldComplete && (hasEnteredVentureMap || isGuest) {
                 VentureMapHomeView(
                     isGuest: isGuest,
                     onRequireSignIn: {
@@ -73,21 +79,47 @@ struct ContentView: View {
                     onRequireSignUp: {
                         isGuest = false
                         route = .signUp
+                    },
+                    onSignOut: {
+                        LocalProfileStore.signOut()
+                        returnToSplash()
+                    },
+                    onDeleteProfile: {
+                        // VentureMapHomeView deletes the SwiftData events
+                        // and profile defaults before calling this.
+                        returnToSplash()
                     }
                 )
             } else {
                 SplashView(
-                    onSignIn: { route = .signIn },
-                    onSignUp: { route = .signUp },
+                    onSignIn: {
+                        splashHoldComplete = true
+                        route = .signIn
+                    },
+                    onSignUp: {
+                        splashHoldComplete = true
+                        route = .signUp
+                    },
                     onGuest: {
+                        splashHoldComplete = true
                         isGuest = true
                         hasPassedEntry = true
-                    }
+                    },
+                    onTapToSkip: { splashHoldComplete = true }
                 )
             }
         }
+        .task {
+            // Hold the cold-launch splash long enough to read. A tap on
+            // the splash or any of its buttons ends the hold at once, so
+            // this never delays a user who is ready to move.
+            try? await Task.sleep(for: .seconds(2.7))
+            if !Task.isCancelled {
+                splashHoldComplete = true
+            }
+        }
         .onAppear {
-            // Returning users skip the splash. `hasPassedEntry` is plain
+            // Returning users get the brief splash hold above, then the map. `hasPassedEntry` is plain
             // @State, so it resets to false on every cold launch, but
             // `hasEnteredVentureMap` is @AppStorage and survives. Restore
             // the flag from the persisted value so a signed-in user lands
@@ -97,7 +129,51 @@ struct ContentView: View {
             if hasEnteredVentureMap {
                 hasPassedEntry = true
             }
+            skipSplashHoldForPendingActionIfEntered()
         }
+        .onChange(of: scenePhase) { _, phase in
+            // Warm launch from a shortcut while the splash hold was
+            // still running in the background.
+            if phase == .active {
+                skipSplashHoldForPendingActionIfEntered()
+            }
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: .ventureMapPendingAppAction
+            )
+        ) { _ in
+            // The intent may run after this view is already up (warm
+            // launch), in which case neither onAppear nor scenePhase
+            // fires again. The home view consumes the request itself;
+            // here we only get out of its way.
+            skipSplashHoldForPendingActionIfEntered()
+        }
+    }
+
+    /// A shortcut ("Log outreach in Venture Map") is an explicit ask
+    /// to get to work, so a returning signed-in user skips the splash
+    /// hold and lands where the home view can act on the request.
+    ///
+    /// Only a returning user: if nobody has entered yet, this does
+    /// nothing and the splash/profile gate stays exactly as it is.
+    /// The request waits (see `PendingAppActionStore`) and the home
+    /// view consumes it after sign-in, sign-up, or continuing as a
+    /// guest — the shortcut never bypasses the gate or fakes a save.
+    private func skipSplashHoldForPendingActionIfEntered() {
+        guard hasEnteredVentureMap,
+              PendingAppActionStore.peek() != nil
+        else { return }
+        hasPassedEntry = true
+        splashHoldComplete = true
+    }
+
+    /// Clears only the in-memory entry state after sign out or profile
+    /// deletion, so the splash offers sign in, sign up, or guest again.
+    private func returnToSplash() {
+        route = nil
+        isGuest = false
+        hasPassedEntry = false
     }
 }
 

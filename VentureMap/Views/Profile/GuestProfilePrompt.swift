@@ -16,7 +16,7 @@ struct GuestProfilePrompt: View {
                     VStack(spacing: 6) {
                         Text("You're in Guest Mode")
                             .font(.title3.weight(.bold))
-                        Text("Explore VentureMap with sample data. Sign in to track your real community reach.")
+                        Text("Explore Venture Map with practice data. Create a profile on this device to track your real community reach.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -31,7 +31,7 @@ struct GuestProfilePrompt: View {
                 featureButton(.exploreMap) {
                     GuestFeatureRow(
                         icon: "map.fill",
-                        tint: .green,
+                        tint: Color.ventureGreen,
                         title: "Explore the map",
                         subtitle: "Tap pins to see sample events"
                     )
@@ -39,7 +39,7 @@ struct GuestProfilePrompt: View {
                 featureButton(.addEvent) {
                     GuestFeatureRow(
                         icon: "plus.circle.fill",
-                        tint: .blue,
+                        tint: Color.ventureGreen,
                         title: "Try adding events",
                         subtitle: "Events added as a guest are never saved"
                     )
@@ -47,7 +47,7 @@ struct GuestProfilePrompt: View {
                 featureButton(.checkReach) {
                     GuestFeatureRow(
                         icon: "chart.bar.fill",
-                        tint: .orange,
+                        tint: Color.ventureGreen,
                         title: "Check your reach",
                         subtitle: "See how outreach stats work"
                     )
@@ -55,27 +55,29 @@ struct GuestProfilePrompt: View {
                 featureButton(.replayTour) {
                     GuestFeatureRow(
                         icon: "play.circle.fill",
-                        tint: .teal,
-                        title: "Replay the tour",
+                        tint: Color.ventureGreen,
+                        title: "Practice your first log",
                         subtitle: "Walk through the app again"
                     )
                 }
                 featureButton(.saveProgress) {
                     GuestFeatureRow(
                         icon: "lock.fill",
-                        tint: .gray,
+                        tint: Color.ventureGreen,
                         title: "Save your progress",
-                        subtitle: "Sign in to keep real data",
+                        subtitle: "Create a profile to keep real data on this device",
                         isLocked: true
                     )
                 }
             }
 
+            LegalAndSupportSection()
+
             Section {
-                Button("Sign in", action: onSignIn)
-                    .frame(maxWidth: .infinity)
-                Button("Create account", action: onSignUp)
-                    .frame(maxWidth: .infinity)
+                Button("Open my profile", action: onSignIn)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                Button("Create profile", action: onSignUp)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(.secondary)
             }
         }

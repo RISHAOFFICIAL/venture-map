@@ -12,10 +12,16 @@ struct OverviewMetric: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(value)
                 .font(.title3.weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // One VoiceOver stop per stat ("70 People reached"), with the
+        // singular title the caller picked for a count of 1.
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(value) \(title)")
     }
 }

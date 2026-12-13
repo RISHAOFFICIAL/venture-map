@@ -12,13 +12,26 @@ struct EditDetailRow<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .frame(width: 112, alignment: .leading)
-            content
-                .multilineTextAlignment(.trailing)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 44)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .frame(minWidth: 112, alignment: .leading)
+                content
+                    .multilineTextAlignment(.trailing)
+            }
+            .frame(minHeight: 44)
         }
     }
 }

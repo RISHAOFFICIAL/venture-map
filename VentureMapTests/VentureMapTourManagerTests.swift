@@ -22,8 +22,8 @@ import XCTest
 /// `@MainActor` too — that keeps every call synchronous.
 @MainActor
 final class VentureMapTourManagerTests: XCTestCase {
-    private let doneKey = "venturemap.tourDone.v1"
-    private let legacyGuestDoneKey = "venturemap.tourDone.v1.guest"
+    private let doneKey = "venturemap.guidedFirstLogDone.v3"
+    private let legacyGuestDoneKey = "venturemap.tourDone.v2"
 
     private var tour: VentureMapTourManager { .shared }
 
@@ -104,7 +104,7 @@ final class VentureMapTourManagerTests: XCTestCase {
     func testAdvanceWalksEveryStepThenFinishes() {
         tour.startAgain(isGuest: true)
 
-        XCTAssertEqual(tour.steps.count, 5)
+        XCTAssertEqual(tour.steps.count, 4)
         XCTAssertFalse(tour.isLastStep)
 
         tour.advance()
@@ -113,8 +113,6 @@ final class VentureMapTourManagerTests: XCTestCase {
         XCTAssertEqual(tour.step, 2)
         tour.advance()
         XCTAssertEqual(tour.step, 3)
-        tour.advance()
-        XCTAssertEqual(tour.step, 4)
         XCTAssertTrue(tour.isLastStep)
 
         // Advancing past the last step finishes the tour.
@@ -137,13 +135,16 @@ final class VentureMapTourManagerTests: XCTestCase {
 
     // MARK: - Done flags
 
-    func testLegacyGuestKeyCountsAsDone() {
+    func testOldTourDoneDoesNotSkipRedesignedTour() {
+        // The Dec 13 redesign (v2) shows once even to someone who
+        // finished the old tour, because the old tour highlighted the
+        // wrong areas and never taught the screen.
         UserDefaults.standard.set(true, forKey: legacyGuestDoneKey)
 
-        XCTAssertTrue(tour.isDone)
+        XCTAssertFalse(tour.isDone)
 
         tour.startAutomaticallyIfNeeded(isGuest: true)
-        XCTAssertFalse(tour.isShowing)
+        XCTAssertTrue(tour.isShowing)
     }
 
     func testDoneFlagIsSharedAcrossGuestAndSignedIn() {
@@ -166,50 +167,65 @@ final class VentureMapTourManagerTests: XCTestCase {
         tour.startAgain(isGuest: false)
         let signedInTips = tour.steps.map(\.tip)
 
-        // Steps 1, 3, and 5 adapt; step 4 is the same for everyone. Step 2
-        // (the callout) is the same when sample data is on, but a
-        // signed-in user with an empty map gets different copy — there is
-        // no marker to select yet.
+        // Log outreach and tabs adapt; pins adapt only when the map
+        // starts empty; reach is the same for everyone.
         XCTAssertNotEqual(guestTips[0], signedInTips[0])
         if DemoData.isEnabled {
             XCTAssertEqual(guestTips[1], signedInTips[1])
         } else {
             XCTAssertNotEqual(guestTips[1], signedInTips[1])
         }
-        XCTAssertNotEqual(guestTips[2], signedInTips[2])
-        XCTAssertEqual(guestTips[3], signedInTips[3])
-        XCTAssertNotEqual(guestTips[4], signedInTips[4])
+        XCTAssertEqual(guestTips[2], signedInTips[2])
+        XCTAssertNotEqual(guestTips[3], signedInTips[3])
 
-        // The guest map step mentions practice; the signed-in one does not.
-        XCTAssertTrue(guestTips[0].contains("practice"))
-        XCTAssertFalse(signedInTips[0].contains("practice"))
+        XCTAssertTrue(guestTips[0].contains("Log outreach"))
+        XCTAssertTrue(guestTips[0].contains("not saved"))
+        XCTAssertFalse(signedInTips[0].contains("Practice"))
     }
 
-    func testStepOneCopyDoesNotPromisePanning() {
-        // The overlay eats every touch, so the tour cannot promise pan and
-        // zoom. Both versions of the first tip must say what the tour
-        // actually allows: tap anywhere to keep going.
+    func testTourStartsWithOneClearActionAndExplainsTabs() {
         tour.startAgain(isGuest: true)
-        XCTAssertFalse(tour.steps[0].tip.contains("Pan and zoom"))
-        XCTAssertTrue(tour.steps[0].tip.contains("Tap anywhere"))
 
-        tour.startAgain(isGuest: false)
-        XCTAssertFalse(tour.steps[0].tip.contains("Pan and zoom"))
-        XCTAssertTrue(tour.steps[0].tip.contains("Tap anywhere"))
+        XCTAssertEqual(tour.steps.map(\.anchor), [.logButton, .callout, .reachCard, .tabBar])
+        XCTAssertEqual(tour.steps[0].title, "Start here")
+        let tabs = tour.steps[3].tip
+        XCTAssertTrue(tabs.contains("Map shows"))
+        XCTAssertTrue(tabs.contains("Reach shows"))
+        XCTAssertTrue(tabs.contains("Search finds"))
+        XCTAssertTrue(tabs.contains("Profile"))
     }
 
     func testSignedInEmptyMapCopyDoesNotPromiseSampleEvents() {
-        // With sample data off, the signed-in map step must not claim
-        // sample events are plotted, and the callout step must not tell
-        // the user to select a marker that isn't there. (With the switch
-        // on, the signed-in copy is the sample copy, so this test has
-        // nothing to check.)
         guard !DemoData.isEnabled else { return }
 
         tour.startAgain(isGuest: false)
 
-        XCTAssertFalse(tour.steps[0].tip.contains("Sample events"))
-        XCTAssertTrue(tour.steps[0].tip.contains("Tap anywhere"))
-        XCTAssertFalse(tour.steps[1].tip.contains("Select any marker"))
+        XCTAssertFalse(tour.steps[1].tip.contains("Each pin"))
+        XCTAssertTrue(tour.steps[1].tip.contains("appear here as pins"))
+    }
+}
+
+
+extension VentureMapTourManagerTests {
+    func testGuidedChecklistChecksEachInput() {
+        var checklist = GuidedFirstLogChecklist()
+        XCTAssertEqual(checklist.completedCount, 0)
+        XCTAssertEqual(checklist.currentIndex, 0)
+        XCTAssertFalse(checklist.isComplete)
+        checklist.hasEventName = true
+        checklist.hasPlace = true
+        XCTAssertEqual(checklist.completedCount, 2)
+        XCTAssertEqual(checklist.currentIndex, 2)
+        checklist.hasPeopleReached = true
+        checklist.hasPointOfContact = true
+        XCTAssertTrue(checklist.isComplete)
+        XCTAssertNil(checklist.currentIndex)
+    }
+
+    func testCompletingGuidedFirstLogMarksDone() {
+        tour.startAgain(isGuest: true)
+        tour.completeGuidedFirstLog()
+        XCTAssertFalse(tour.isShowing)
+        XCTAssertTrue(tour.isDone)
     }
 }

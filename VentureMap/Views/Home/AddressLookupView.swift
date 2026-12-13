@@ -101,10 +101,10 @@ struct AddressLookupView: View {
                 // `address?.fullAddress`. `item.name` is not deprecated.
                 // `location` is non-optional in iOS 26 (the compiler enforces
                 // this — no `?` needed), while `address` is still optional.
-                let coordinate = item.location.coordinate
+                let coordinate = item.placemark.coordinate // iOS 17 compatible; placemark deprecated in iOS 26
                 guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
 
-                let addressString = item.address?.fullAddress
+                let addressString = item.placemark.title
                 let name = item.name ?? addressString ?? query
                 return AddressLookupResult(
                     name: name,

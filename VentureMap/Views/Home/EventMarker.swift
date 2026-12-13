@@ -17,6 +17,8 @@ struct EventMarker: View {
             .font(.caption.weight(.bold))
             .foregroundStyle(.black)
             .frame(width: 35, height: 35)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
             .background(color, in: Circle())
             .overlay(Circle().stroke(.white, lineWidth: 2))
             .overlay(alignment: .topTrailing) {

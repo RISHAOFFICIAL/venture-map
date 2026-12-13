@@ -39,12 +39,14 @@ struct EventDetailView: View {
             .navigationTitle(event.location)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
+                    Button(isEditing ? "Cancel" : "Close") {
+                        if isEditing {
+                            isEditing = false
+                        } else {
+                            dismiss()
+                        }
                     }
-                    .accessibilityLabel("Close")
+                    .frame(minHeight: 44)
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
@@ -57,9 +59,10 @@ struct EventDetailView: View {
                             isEditing = true
                         }
                     } label: {
-                        Image(systemName: isEditing ? "checkmark" : "pencil")
+                        Text(isEditing ? "Save" : "Edit")
+                            .fontWeight(.semibold)
+                            .frame(minHeight: 44)
                     }
-                    .accessibilityLabel(isEditing ? "Confirm event changes" : "Edit event")
                 }
             }
         }
