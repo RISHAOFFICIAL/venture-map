@@ -24,7 +24,7 @@ jobs:
         run: |
           xcodebuild build \
             -project VentureMap.xcodeproj \
-            -target VentureMap \
+            -scheme VentureMap \
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO
