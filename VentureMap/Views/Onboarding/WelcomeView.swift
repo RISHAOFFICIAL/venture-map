@@ -12,7 +12,7 @@ struct WelcomeView: View {
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [Color.indigo.opacity(0.18), Color.cyan.opacity(0.08), Color(uiColor: .systemBackground)],
+                colors: [Color.ventureGreen.opacity(0.18), Color.ventureGreen.opacity(0.08), Color(uiColor: .systemBackground)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -24,7 +24,7 @@ struct WelcomeView: View {
                 VentureMapLogo(size: 96)
 
                 VStack(spacing: 10) {
-                    Text("VentureMap")
+                    Text("Venture Map")
                         .font(.largeTitle.weight(.bold))
                     Text("See your community reach. Find the next place to make an impact.")
                         .font(.body)
@@ -36,14 +36,14 @@ struct WelcomeView: View {
                 Spacer()
 
                 VStack(spacing: 12) {
-                    Button("Sign up") {
+                    Button("Create profile") {
                         onContinue()
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .frame(maxWidth: .infinity)
 
-                    Button("Sign in to your profile") {
+                    Button("Open my profile") {
                         onContinue()
                     }
                     .buttonStyle(.bordered)

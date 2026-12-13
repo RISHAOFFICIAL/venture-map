@@ -16,18 +16,25 @@ struct FilterChip: View {
 
     var body: some View {
         HStack(spacing: 5) {
+            // Wraps instead of truncating or squeezing at large text
+            // sizes; the capsule grows with it.
             Text(title)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
             if showsChevron {
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.bold))
+                    .accessibilityHidden(true)
             }
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
         .padding(.horizontal, 13)
-        .frame(height: 31)
+        .padding(.vertical, 6)
+        .frame(minHeight: 44)
         .background(
-            isSelected ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Color.black.opacity(0.78)),
+            isSelected ? AnyShapeStyle(Color.ventureGreen) : AnyShapeStyle(.regularMaterial),
             in: Capsule()
         )
     }

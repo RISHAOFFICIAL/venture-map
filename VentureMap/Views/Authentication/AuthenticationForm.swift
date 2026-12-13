@@ -24,6 +24,8 @@ struct AuthenticationForm<Fields: View>: View {
     let primaryActionTitle: String
     let onCancel: () -> Void
     let onComplete: () -> Void
+    var isPrimaryEnabled: Bool = true
+    var validationMessage: String? = nil
     @ViewBuilder let fields: Fields
 
     var body: some View {
@@ -38,7 +40,7 @@ struct AuthenticationForm<Fields: View>: View {
                         Button(action: onCancel) {
                             Image(systemName: "xmark")
                                 .font(.subheadline.weight(.bold))
-                                .frame(width: 36, height: 36)
+                                .frame(width: 44, height: 44)
                                 .background(.white.opacity(0.16), in: Circle())
                         }
                         .foregroundStyle(.white)
@@ -56,7 +58,7 @@ struct AuthenticationForm<Fields: View>: View {
                             .font(.largeTitle.weight(.bold))
                         Text(subtitle)
                             .font(.body)
-                            .foregroundStyle(.white.opacity(0.76))
+                            .foregroundStyle(.white.opacity(0.92))
                     }
                     .foregroundStyle(.white)
 
@@ -69,7 +71,17 @@ struct AuthenticationForm<Fields: View>: View {
                     }
                     .textFieldStyle(.roundedBorder)
 
+                    if let validationMessage {
+                        Text(validationMessage)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isStaticText)
+                    }
+
                     Button(primaryActionTitle, action: onComplete)
+                        .disabled(!isPrimaryEnabled)
+                        .opacity(isPrimaryEnabled ? 1 : 0.55)
+                        .frame(minHeight: 50)
                         .buttonStyle(.borderedProminent)
                         .tint(.white)
                         .foregroundStyle(Color.ventureGreen)

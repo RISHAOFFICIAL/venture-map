@@ -59,6 +59,25 @@ struct EventInformation: View {
                 DetailRow(title: "Event Type", value: event.eventType.title)
                 DetailRow(title: "Date/Time", value: event.date.formatted(.dateTime.month(.abbreviated).day().year().hour().minute()))
                 DetailRow(title: "People reached", value: event.peopleReached.formatted())
+                if !event.pointOfContact.isEmpty {
+                    DetailRow(title: "Point of contact", value: event.pointOfContact)
+                }
+                if !event.phoneNumber.isEmpty,
+                   let url = URL(string: "tel://\(event.phoneNumber.filter { $0.isNumber || $0 == "+" })") {
+                    Link(destination: url) {
+                        Label(event.phoneNumber, systemImage: "phone")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityLabel("Call \(event.phoneNumber)")
+                }
+                if !event.email.isEmpty,
+                   let url = URL(string: "mailto:\(event.email)") {
+                    Link(destination: url) {
+                        Label(event.email, systemImage: "envelope")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityLabel("Email \(event.email)")
+                }
             }
         }
     }

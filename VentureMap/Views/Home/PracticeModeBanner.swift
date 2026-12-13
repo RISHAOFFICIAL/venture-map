@@ -7,8 +7,9 @@ struct PracticeModeBanner: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "sparkles")
-            Text("You're in guest mode — explore freely. Tap the menu to sign in or sign up.")
-                .lineLimit(2)
+            // No line limit: at accessibility sizes two lines would
+            // truncate the not-saved warning.
+            Text("Practice mode: nothing is saved. Create a profile in the Profile tab to keep your work.")
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.caption.weight(.semibold))

@@ -18,7 +18,6 @@ import SwiftUI
 struct SignInView: View {
     @State private var organizationName = ""
     @State private var email = ""
-    @State private var password = ""
     @AppStorage("staysSignedIn") private var staysSignedIn = false
     @AppStorage("savedAccountOrganization") private var savedAccountOrganization = ""
     @AppStorage("savedAccountEmail") private var savedAccountEmail = ""
@@ -61,12 +60,14 @@ struct SignInView: View {
     var body: some View {
         AuthenticationForm(
             title: "Welcome back",
-            subtitle: "Sign in to continue mapping your community reach.",
-            primaryActionTitle: "Sign in",
+            subtitle: "Profiles live on this device only, so there is no password to enter. Pick your saved profile or type your organization name.",
+            primaryActionTitle: "Open profile",
             onCancel: onCancel,
             onComplete: {
                 completeSignIn()
-            }
+            },
+            isPrimaryEnabled: (hasSavedAccount && !showsManualForm) || !organizationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            validationMessage: ((hasSavedAccount && !showsManualForm) || !organizationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ? nil : "Enter your organization name to open your profile."
         ) {
             // This trailing closure is passed as the generic `Fields` view
             // builder parameter of `AuthenticationForm` — see that file for
@@ -81,11 +82,14 @@ struct SignInView: View {
             } else {
                 TextField("Organization name", text: $organizationName)
                     .textInputAutocapitalization(.words)
+                    .textContentType(.organizationName)
+                    .frame(minHeight: 44)
                 TextField("Email", text: $email)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.emailAddress)
-                SecureField("Password", text: $password)
-                Toggle("Stay signed in", isOn: $staysSignedIn)
+                    .textContentType(.emailAddress)
+                    .frame(minHeight: 44)
+                Toggle("Remember this profile on this device", isOn: $staysSignedIn)
 
                 if hasSavedAccount {
                     Button("Use \(savedAccountOrganization) instead") {

@@ -13,13 +13,13 @@ struct VentureMapLogo: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(Color.indigo.gradient)
+                .fill(Color.ventureGreen.gradient)
             Image(systemName: "point.3.connected.trianglepath.dotted")
                 .font(.system(size: size * 0.42, weight: .bold))
                 .foregroundStyle(.white)
         }
         .frame(width: size, height: size)
-        .shadow(color: .indigo.opacity(0.24), radius: 14, y: 8)
-        .accessibilityLabel("VentureMap")
+        .shadow(color: Color.ventureGreen.opacity(0.24), radius: 14, y: 8)
+        .accessibilityLabel("Venture Map")
     }
 }

@@ -13,7 +13,8 @@ struct ReachLegend: View {
                 .frame(width: 11, height: 11)
                 .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1))
             Text(title)
-                .font(.caption2)
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

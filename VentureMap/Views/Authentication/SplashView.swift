@@ -6,15 +6,16 @@ import SwiftUI
 /// The logo arrives animated: the ground ring is already down, the pin
 /// drops in from above and lands on it, a ripple rings the landing, the
 /// globe's lines draw themselves in and dissolve into the real globe, the
-/// wordmark fades in beneath, and the buttons fade in. About 1.5 seconds
+/// wordmark fades in beneath, and the buttons settle in. About 2.7 seconds
 /// end to end, following the same sequenced-animation shape as Where's the
 /// Run's splash (a `.task` that steps through the beats, each guarded so
 /// leaving the screen mid-animation stops it cleanly).
 ///
 /// Two things that matter about how this is built:
-/// - The buttons become tappable as they fade in. Before that they are
-///   disabled, so a tap in the first second cannot trigger a sign-up the
-///   user cannot see yet (opacity 0 still hit-tests in SwiftUI).
+/// - The value line and buttons are readable and tappable from the first
+///   frame. The entrance is decoration, never a gate: a tap on a button
+///   acts at once, and a tap anywhere else settles the animation (and, for
+///   a returning user, skips the cold-launch hold).
 /// - The animation plays once per launch. If the user backs out of
 ///   sign-in and lands here again, the settled screen shows at once
 ///   instead of replaying: the played flag lives on the type, not the
@@ -43,6 +44,9 @@ struct SplashView: View {
     let onSignIn: () -> Void
     let onSignUp: () -> Void
     let onGuest: () -> Void
+    /// Called when the user taps outside the buttons, so a returning
+    /// user can skip the cold-launch splash hold.
+    var onTapToSkip: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -63,7 +67,7 @@ struct SplashView: View {
     /// The pin and ring images are 320x222 and the wordmark 320x98; all
     /// show at 310 wide, so the pin and ring stack into a 310-point square
     /// with the wordmark beneath, exactly the old single image's footprint.
-    private let artWidth: CGFloat = 310
+    private let artWidth: CGFloat = min(310, UIScreen.main.bounds.width - 48)
     private var artHeight: CGFloat { artWidth * 222 / 320 }
 
     /// The globe inside the pin, measured from the artwork: its center sits
@@ -128,13 +132,20 @@ struct SplashView: View {
                             .opacity(meridianOpacity)
                     }
                     .frame(width: artWidth, height: artHeight)
-                    .accessibilityLabel("VentureMap")
+                    .accessibilityLabel("Venture Map")
 
                     Image("VentureMapSplashWordmark")
                         .resizable()
                         .scaledToFit()
                         .frame(width: artWidth)
                         .opacity(wordmarkOpacity)
+
+                    Text("See your community reach. Find the next place to make an impact.")
+                        .font(.headline)
+                        .foregroundStyle(.white.opacity(0.92))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                        .padding(.top, 16)
                 }
 
                 Spacer()
@@ -142,7 +153,7 @@ struct SplashView: View {
                 VStack(spacing: 12) {
                     // `Button("title", action: someClosure)` is shorthand for
                     // `Button(action: someClosure) { Text("title") }`.
-                    Button("Sign up", action: onSignUp)
+                    Button("Create profile", action: onSignUp)
                         .buttonStyle(.borderedProminent)
                         .tint(.white)
                         .foregroundStyle(Color.ventureGreen)
@@ -150,7 +161,7 @@ struct SplashView: View {
                         .frame(maxWidth: .infinity)
                         .splashButton(shown: buttonsShown, delay: 0)
 
-                    Button("Sign in", action: onSignIn)
+                    Button("Open my profile", action: onSignIn)
                         .buttonStyle(.bordered)
                         .tint(.white)
                         .foregroundStyle(.white)
@@ -159,25 +170,39 @@ struct SplashView: View {
                         .splashButton(shown: buttonsShown, delay: 0.08)
 
                     Button("Continue as guest", action: onGuest)
+                        .buttonStyle(.bordered)
+                        .tint(.white)
                         .foregroundStyle(.white)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
+                        .font(.body.weight(.semibold))
+                        .controlSize(.large)
+                        .frame(maxWidth: .infinity, minHeight: 50)
                         .splashButton(shown: buttonsShown, delay: 0.16)
                 }
                 .padding(.horizontal, 28)
                 .padding(.bottom, 24)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            settle()
+            onTapToSkip()
+        }
         .task { await play() }
     }
 
     // MARK: - Animation
 
-    /// The ring is already down. Pin drop (~0.45s) → ripple + globe lines
-    /// (~0.6s) → wordmark fades in and buttons fade in (~0.4s). About 1.5
-    /// seconds end to end. Plays once per launch; a returning user gets
-    /// the settled screen at once.
+    /// The ring, value line, and buttons are already readable. A short
+    /// beat, then pin drop (~0.7s) → ripple + globe lines (~0.95s) →
+    /// wordmark fades in (~0.5s) → a readable hold. About 2.7 seconds
+    /// end to end, or until the user taps. Plays once per launch; a
+    /// returning user who already saw it gets the settled screen.
     private func play() async {
+        do { try await playEntrance() }
+        catch { settle() }
+    }
+
+    private func playEntrance() async throws {
         if Self.playedThisLaunch {
             settle()
             return
@@ -189,27 +214,31 @@ struct SplashView: View {
             return
         }
 
+        // A readable beat before anything moves.
+        try await nap(0.25)
+        guard stillPlaying() else { return }
+
         // The pin drops in from above and lands on the ring.
-        withAnimation(.easeIn(duration: 0.45)) { pinOffset = 0 }
-        await nap(0.45)
+        withAnimation(.easeIn(duration: 0.7)) { pinOffset = 0 }
+        try await nap(0.7)
         guard stillPlaying() else { return }
 
         // On landing, the ripple rings out and the globe's lines draw in.
         rippleOpacity = 0.8
         meridianOpacity = 0.9
-        withAnimation(.easeOut(duration: 0.5)) {
+        withAnimation(.easeOut(duration: 0.8)) {
             rippleScale = 1.7
             rippleOpacity = 0
         }
-        withAnimation(.easeInOut(duration: 0.6)) { meridianTrim = 1 }
-        await nap(0.6)
+        withAnimation(.easeInOut(duration: 0.9)) { meridianTrim = 1 }
+        try await nap(0.95)
         guard stillPlaying() else { return }
 
         // The lines dissolve, the wordmark fades in, the buttons fade in.
-        withAnimation(.easeOut(duration: 0.3)) { meridianOpacity = 0 }
-        withAnimation(.easeOut(duration: 0.4)) { wordmarkOpacity = 1 }
-        withAnimation(.easeOut(duration: 0.35)) { buttonsShown = true }
-        await nap(0.5)
+        withAnimation(.easeOut(duration: 0.4)) { meridianOpacity = 0 }
+        withAnimation(.easeOut(duration: 0.5)) { wordmarkOpacity = 1 }
+        withAnimation(.easeOut(duration: 0.45)) { buttonsShown = true }
+        try await nap(0.8)
         finished = true
     }
 
@@ -223,8 +252,8 @@ struct SplashView: View {
         finished = true
     }
 
-    private func nap(_ seconds: Double) async {
-        try? await Task.sleep(for: .seconds(seconds))
+    private func nap(_ seconds: Double) async throws {
+        try await Task.sleep(for: .seconds(seconds))
     }
 
     private func stillPlaying() -> Bool {
@@ -250,14 +279,13 @@ private struct GlobeMeridians: Shape {
 }
 
 private extension View {
-    /// A splash button's entrance: fades and rises in once `shown` flips,
-    /// staggered by `delay` so the three buttons arrive one after another.
-    /// The button is disabled until it starts fading in, so an invisible
-    /// button can never be tapped.
+    /// A splash button's entrance: starts readable and tappable, then
+    /// rises the last few points into place once `shown` flips, staggered
+    /// by `delay`. Never disabled and never invisible, so the animation
+    /// cannot block a user who already knows what they want.
     func splashButton(shown: Bool, delay: Double) -> some View {
-        opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : 12)
-            .animation(.easeOut(duration: 0.35).delay(delay), value: shown)
-            .disabled(!shown)
+        opacity(shown ? 1 : 0.92)
+            .offset(y: shown ? 0 : 6)
+            .animation(.easeOut(duration: 0.45).delay(delay), value: shown)
     }
 }

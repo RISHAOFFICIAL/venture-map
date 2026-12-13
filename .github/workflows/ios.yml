@@ -1,0 +1,30 @@
+# Unsigned iOS Simulator build: a compile check only. No signing, no
+# certificates, no App Store Connect steps. TestFlight builds come from
+# Xcode Cloud.
+name: iOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build for iOS Simulator
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build (unsigned, simulator)
+        run: |
+          xcodebuild build \
+            -project VentureMap.xcodeproj \
+            -target VentureMap \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO

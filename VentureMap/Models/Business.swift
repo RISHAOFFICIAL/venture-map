@@ -48,6 +48,6 @@ struct Business: Identifiable, Codable, Equatable {
     // A single, clearly-labeled business for guests so practice mode never
     // looks like a real signed-in account's data.
     static let practiceBusinesses = [
-        Business(id: UUID(uuidString: "33333333-3333-4333-8333-333333333333")!, name: "Practice Business", location: "Sample City, MI")
+        Business(id: UUID(uuidString: "33333333-3333-4333-8333-333333333333")!, name: "Practice Organization", location: "Sample City, MI")
     ]
 }

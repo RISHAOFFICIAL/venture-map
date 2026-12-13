@@ -60,21 +60,27 @@ struct AddEventView: View {
         NavigationStack {
             Form {
                 Section {
-                    HStack(spacing: 4) {
-                        Text("*")
-                            .foregroundStyle(.red)
-                        Text("Required")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    Label("Fields marked * are required. Phone and email are optional.", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if allowsSaving && !validationMessages.isEmpty {
+                    Section("Before you save") {
+                        ForEach(validationMessages, id: \.self) { message in
+                            Label(message, systemImage: "exclamationmark.circle")
+                                .font(.callout)
+                                .foregroundStyle(.orange)
+                        }
                     }
                 }
 
                 Section {
-                    EventTextField(title: "Name of Event *", text: $eventName)
+                    EventTextField(title: "Event name *", text: $eventName)
                         .onChange(of: eventName) { _, newValue in
                             eventName = nameCharacters(in: newValue)
                         }
-                    EventTextField(title: "Location *", text: $location)
+                    EventTextField(title: "Location *", text: $location, textContentType: .fullStreetAddress)
                         .onChange(of: location) { _, newValue in
                             if newValue != resolvedLocationName {
                                 selectedCoordinate = nil
@@ -98,6 +104,7 @@ struct AddEventView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
                         }
                     }
@@ -108,19 +115,19 @@ struct AddEventView: View {
                         }
                     }
                     DatePicker("Date/Time *", selection: $date, in: ...Date.now)
-                    EventTextField(title: "# of Attendees", text: $peopleReached, keyboardType: .numberPad)
+                    EventTextField(title: "People reached (optional)", text: $peopleReached, keyboardType: .numberPad)
                         .onChange(of: peopleReached) { _, newValue in
                             peopleReached = String(newValue.filter(\.isNumber))
                         }
-                    EventTextField(title: "Point of Contact *", text: $pointOfContact)
+                    EventTextField(title: "Point of contact *", text: $pointOfContact, textContentType: .name)
                         .onChange(of: pointOfContact) { _, newValue in
                             pointOfContact = nameCharacters(in: newValue)
                         }
-                    EventTextField(title: "Phone Number *", text: $phoneNumber, keyboardType: .phonePad)
+                    EventTextField(title: "Phone number (optional)", text: $phoneNumber, keyboardType: .phonePad, textContentType: .telephoneNumber)
                         .onChange(of: phoneNumber) { _, newValue in
                             phoneNumber = String(newValue.filter(\.isNumber).prefix(10))
                         }
-                    EventTextField(title: "Email *", text: $email, keyboardType: .emailAddress)
+                    EventTextField(title: "Email (optional)", text: $email, keyboardType: .emailAddress, textContentType: .emailAddress)
                         .onChange(of: email) { _, newValue in
                             email = newValue.filter { !$0.isWhitespace }
                         }
@@ -129,12 +136,8 @@ struct AddEventView: View {
             .navigationTitle("Add Event")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel("Cancel")
+                    Button("Cancel") { dismiss() }
+                        .frame(minHeight: 44)
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
@@ -164,10 +167,11 @@ struct AddEventView: View {
                         )
                         dismiss()
                     } label: {
-                        Image(systemName: "checkmark")
+                        Text(allowsSaving ? "Save" : "Create profile to save")
+                            .fontWeight(.semibold)
+                            .frame(minHeight: 44)
                     }
-                    .accessibilityLabel(allowsSaving ? "Save event" : "Sign in to save event")
-                    .disabled(allowsSaving && (selectedCoordinate == nil || !isReadyToSave))
+                    .disabled(allowsSaving && !isReadyToSave)
                 }
             }
         }
@@ -200,9 +204,9 @@ struct AddEventView: View {
                 // `address?.fullAddress`. `item.name` is not deprecated.
                 // `location` is non-optional in iOS 26 (the compiler enforces
                 // this — no `?` needed), while `address` is still optional.
-                let coordinate = item.location.coordinate
+                let coordinate = item.placemark.coordinate // iOS 17 compatible; placemark deprecated in iOS 26
                 guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
-                let addressString = item.address?.fullAddress
+                let addressString = item.placemark.title
                 let name = item.name ?? addressString ?? query
                 return AddressLookupResult(
                     name: name,
@@ -215,12 +219,33 @@ struct AddEventView: View {
         }
     }
 
+    private var validationMessages: [String] {
+        var messages: [String] = []
+        if eventName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            messages.append("Add an event name.")
+        }
+        if location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            messages.append("Add a location.")
+        } else if selectedCoordinate == nil {
+            messages.append("Choose a map suggestion so the pin lands in the right place.")
+        }
+        if pointOfContact.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            messages.append("Add a point of contact.")
+        }
+        if !phoneNumber.isEmpty && phoneNumber.count != 10 {
+            messages.append("Enter a 10-digit phone number, or leave it blank.")
+        }
+        if !email.isEmpty && !email.contains("@") {
+            messages.append("Enter a valid email address, or leave it blank.")
+        }
+        if date > .now {
+            messages.append("Choose a date and time in the past.")
+        }
+        return messages
+    }
+
     private var isReadyToSave: Bool {
-        !eventName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !pointOfContact.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && phoneNumber.count == 10
-            && email.contains("@")
-            && date <= .now
+        validationMessages.isEmpty
     }
 
     private func nameCharacters(in value: String) -> String {

@@ -47,7 +47,7 @@ struct SavedAccountRow: View {
                 .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .foregroundStyle(.white)
-            .accessibilityLabel("Sign in as \(organizationName)")
+            .accessibilityLabel("Open profile for \(organizationName)")
 
             Button("Use another account", action: onUseAnotherAccount)
                 .font(.footnote.weight(.semibold))
